@@ -1,0 +1,820 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Default-Deny Safety Net (Root & Platform Collections Strictly Locked)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Platform control-plane collections: server Admin SDK only — ZERO client access
+    match /platform_tenants/{tenantId} {
+      allow read, write: if false;
+    }
+    match /platform_user_directory/{uid} {
+      allow read, write: if false;
+    }
+    match /platform_audit_logs/{logId} {
+      allow read, write: if false;
+    }
+    match /_security_rate_limits/{entryId} {
+      allow read, write: if false;
+    }
+
+    // 2. Reusable Hardened Multi-Tenant Primitives (Custom Claims + Live Kill-Switch)
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidRequest() {
+      return request.time != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTenantId(tid) {
+      return tid is string && tid.size() >= 2 && tid.size() <= 63 && tid.matches('^[a-z0-9][a-z0-9_\\-]{1,62}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Live Kill-Switch: بمجرد تغيير حالة المكتب في platform_tenants إلى suspended أو deleted
+    // أو حذفه نهائياً من platform_tenants، يتوقّف الوصول إلى Firestore فوراً لجميع مستخدمي هذا المكتب.
+    // (يُسمح فقط لـ default بالغياب قبل التسجيل الأولي في الاختبارات أو التهيئة المفردة.)
+    function isTenantActive(tenantId) {
+      return (exists(/databases/$(database)/documents/platform_tenants/$(tenantId)) &&
+        get(/databases/$(database)/documents/platform_tenants/$(tenantId)).data.status == 'active') ||
+        (tenantId == 'default' && !exists(/databases/$(database)/documents/platform_tenants/$(tenantId)));
+    }
+
+    // عزل صارم للمستأجر: يطابق tenantId في Custom Claims مع مسار tenants/{tenantId}
+    function belongsToTenant(tenantId) {
+      return isValidTenantId(tenantId) &&
+        (('tenantId' in request.auth.token)
+          ? request.auth.token.tenantId == tenantId
+          : tenantId == 'default');
+    }
+
+    function hasActiveClaims(tenantId) {
+      return isVerifiedUser() &&
+        request.auth.token.isActive == true &&
+        request.auth.token.role in ['admin', 'staff', 'archivist'] &&
+        belongsToTenant(tenantId) &&
+        isTenantActive(tenantId);
+    }
+
+    function isTestAccountClaim() {
+      return ('isTestAccount' in request.auth.token) && request.auth.token.isTestAccount == true;
+    }
+
+    function isNotBlockedTestAccountInProd(tenantId) {
+      return !isTestAccountClaim() ||
+        !exists(/databases/$(database)/documents/tenants/$(tenantId)/office_settings/main) ||
+        get(/databases/$(database)/documents/tenants/$(tenantId)/office_settings/main).data.appEnv != 'production';
+    }
+
+    function currentRole() {
+      return request.auth.token.role;
+    }
+
+    function isAdmin(tenantId) {
+      return hasActiveClaims(tenantId) && currentRole() == 'admin';
+    }
+
+    function isStaffOrAdmin(tenantId) {
+      return hasActiveClaims(tenantId) && currentRole() in ['admin', 'staff'];
+    }
+
+    function canCreateData(tenantId) {
+      return hasActiveClaims(tenantId) && (
+        currentRole() == 'admin' ||
+        (('canCreate' in request.auth.token) ? request.auth.token.canCreate == true : currentRole() == 'staff')
+      );
+    }
+
+    function canEditData(tenantId) {
+      return hasActiveClaims(tenantId) && (
+        currentRole() == 'admin' ||
+        (('canEdit' in request.auth.token) ? request.auth.token.canEdit == true : currentRole() == 'staff')
+      );
+    }
+
+    function canUploadData(tenantId) {
+      return hasActiveClaims(tenantId) && (
+        currentRole() == 'admin' ||
+        (('canUpload' in request.auth.token) ? request.auth.token.canUpload == true : currentRole() == 'staff')
+      );
+    }
+
+    function isActiveOfficeMember(tenantId) {
+      return hasActiveClaims(tenantId);
+    }
+
+    // 3. Entity Validation Blueprints (No Base64 File Blobs Permitted)
+    function isValidClient(data) {
+      return data.keys().hasAll(['fullName', 'phone', 'status', 'isDeleted', 'createdAt', 'updatedAt', 'createdBy']) &&
+        data.keys().hasOnly([
+          'fullName', 'normalizedName', 'phone', 'secondaryPhone', 'taxCardNumber', 'nationalId',
+          'binderNumber', 'officeBranchId', 'status', 'notes', 'linkedCompanyIds', 'linkedCompanyNames',
+          'isDeleted', 'deletedAt', 'deletedBy', 'createdAt', 'updatedAt', 'createdBy'
+        ]) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 150 &&
+        data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 40 &&
+        data.status in ['active', 'pending', 'inactive'] &&
+        data.isDeleted is bool &&
+        data.createdAt is string && data.createdAt.size() <= 60 &&
+        data.updatedAt is string && data.updatedAt.size() <= 60 &&
+        data.createdBy is string && data.createdBy.size() <= 128;
+    }
+
+    function isValidCompany(data) {
+      return data.keys().hasAll(['companyName', 'status', 'isDeleted', 'createdAt', 'updatedAt', 'createdBy']) &&
+        data.keys().hasOnly([
+          'companyName', 'normalizedName', 'legalForm', 'activityType', 'taxCardNumber', 'taxFileNumber',
+          'taxOffice', 'commercialRegNumber', 'commercialRegOffice', 'commercialRegExpiry', 'phone',
+          'address', 'binderNumber', 'defaultVatRate', 'invoicePrefix', 'invoiceNumberStart',
+          'officeBranchId', 'status', 'notes', 'isDeleted', 'deletedAt', 'deletedBy',
+          'createdAt', 'updatedAt', 'createdBy'
+        ]) &&
+        data.companyName is string && data.companyName.size() >= 2 && data.companyName.size() <= 180 &&
+        data.status in ['active', 'renewal', 'pending', 'stopped'] &&
+        data.isDeleted is bool &&
+        data.createdAt is string && data.createdAt.size() <= 60 &&
+        data.updatedAt is string && data.updatedAt.size() <= 60 &&
+        data.createdBy is string && data.createdBy.size() <= 128;
+    }
+
+    function isValidLink(data) {
+      return data.keys().hasAll(['clientId', 'clientName', 'companyId', 'companyName', 'relationshipRole', 'createdAt', 'createdBy']) &&
+        data.keys().hasOnly(['clientId', 'clientName', 'companyId', 'companyName', 'relationshipRole', 'notes', 'createdAt', 'createdBy']) &&
+        data.clientId is string && data.clientId.size() <= 128 &&
+        data.clientName is string && data.clientName.size() <= 150 &&
+        data.companyId is string && data.companyId.size() <= 128 &&
+        data.companyName is string && data.companyName.size() <= 180 &&
+        data.relationshipRole is string && data.relationshipRole.size() >= 2 && data.relationshipRole.size() <= 100 &&
+        data.createdAt is string && data.createdAt.size() <= 60 &&
+        data.createdBy is string && data.createdBy.size() <= 128;
+    }
+
+    function isValidAuthorization(data) {
+      return data.keys().hasAll(['principalName', 'authorizationNumber', 'binderNumber', 'status', 'pdfFileId', 'pdfFileName', 'isDeleted', 'createdAt', 'updatedAt', 'createdBy']) &&
+        data.keys().hasOnly([
+          'principalName', 'normalizedPrincipalName', 'clientId', 'companyName', 'companyId',
+          'authorizationNumber', 'notaryOffice', 'issueDate', 'binderNumber', 'officeBranchId', 'details', 'status',
+          'pdfFileId', 'pdfFileName', 'pdfFileSize', 'storagePath',
+          'isDeleted', 'deletedAt', 'deletedBy', 'createdAt', 'updatedAt', 'createdBy'
+        ]) &&
+        data.principalName is string && data.principalName.size() >= 2 && data.principalName.size() <= 150 &&
+        data.authorizationNumber is string && data.authorizationNumber.size() >= 1 && data.authorizationNumber.size() <= 80 &&
+        data.binderNumber is string && data.binderNumber.size() >= 1 && data.binderNumber.size() <= 50 &&
+        data.status in ['valid', 'expired', 'revoked'] &&
+        data.pdfFileId is string && data.pdfFileId.size() <= 128 &&
+        data.pdfFileName is string && data.pdfFileName.size() <= 255 &&
+        data.isDeleted is bool &&
+        data.createdAt is string && data.createdAt.size() <= 60 &&
+        data.updatedAt is string && data.updatedAt.size() <= 60 &&
+        data.createdBy is string && data.createdBy.size() <= 128;
+    }
+
+    function isValidDocumentRecord(data) {
+      return data.keys().hasAll(['title', 'originalFileName', 'category', 'extension', 'fileId', 'status', 'isDeleted', 'createdAt', 'updatedAt', 'createdBy']) &&
+        data.keys().hasOnly([
+          'title', 'normalizedTitle', 'originalFileName', 'clientId', 'clientName', 'companyId', 'companyName',
+          'category', 'extension', 'mimeType', 'sizeBytes', 'binderNumber', 'officeBranchId', 'status', 'fileId', 'storagePath',
+          'notes', 'isDeleted', 'deletedAt', 'deletedBy', 'createdAt', 'updatedAt', 'createdBy'
+        ]) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 180 &&
+        data.originalFileName is string && data.originalFileName.size() <= 255 &&
+        data.category in ['national_id', 'company_contract', 'receipt', 'tax_certificate', 'commercial_reg', 'excel_sheet', 'other'] &&
+        data.extension in ['pdf', 'xls', 'xlsx', 'csv', 'doc', 'docx', 'jpg', 'jpeg', 'png', 'webp'] &&
+        data.fileId is string && data.fileId.size() <= 128 &&
+        data.status in ['active', 'archived', 'under_review'] &&
+        data.isDeleted is bool &&
+        data.createdAt is string && data.createdAt.size() <= 60 &&
+        data.updatedAt is string && data.updatedAt.size() <= 60 &&
+        data.createdBy is string && data.createdBy.size() <= 128;
+    }
+
+    function isValidTaxCard(data) {
+      return data.keys().hasAll(['companyId', 'companyName', 'taxCardNumber', 'status', 'isDeleted', 'createdAt', 'updatedAt', 'createdBy']) &&
+        data.keys().hasOnly([
+          'companyId', 'companyName', 'normalizedCompanyName', 'taxCardNumber', 'taxFileNumber',
+          'taxOfficeName', 'registeredData', 'issueDate', 'expiryDate', 'status',
+          'fileId', 'fileName', 'fileExtension', 'storagePath',
+          'isDeleted', 'deletedAt', 'deletedBy', 'createdAt', 'updatedAt', 'createdBy'
+        ]) &&
+        data.companyId is string && data.companyId.size() <= 128 &&
+        data.companyName is string && data.companyName.size() >= 2 && data.companyName.size() <= 180 &&
+        data.taxCardNumber is string && data.taxCardNumber.size() >= 3 && data.taxCardNumber.size() <= 60 &&
+        data.status in ['active', 'renewal', 'expired'] &&
+        data.isDeleted is bool &&
+        data.createdAt is string && data.createdAt.size() <= 60 &&
+        data.updatedAt is string && data.updatedAt.size() <= 60 &&
+        data.createdBy is string && data.createdBy.size() <= 128;
+    }
+
+    function isValidTaskRecord(data) {
+      return data.keys().hasAll(['title', 'dueDate', 'priority', 'status', 'isDeleted', 'createdAt', 'updatedAt', 'createdBy']) &&
+        data.keys().hasOnly([
+          'title', 'category', 'tags', 'eventTime', 'clientId', 'companyId', 'linkedEntityName',
+          'officeBranchId', 'dueDate', 'priority', 'status', 'notes',
+          'isDeleted', 'deletedAt', 'deletedBy', 'createdAt', 'updatedAt', 'createdBy'
+        ]) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 200 &&
+        (!('category' in data) || data.category in ['tax_deadline', 'client_meeting', 'tax_card_renewal', 'general']) &&
+        (!('tags' in data) || (data.tags is list && data.tags.size() <= 4 && data.tags.hasOnly(['urgent', 'tax', 'administrative', 'follow_up']))) &&
+        (!('eventTime' in data) || (data.eventTime is string && data.eventTime.size() <= 20)) &&
+        data.dueDate is string && data.dueDate.size() <= 40 &&
+        data.priority in ['urgent', 'high', 'medium', 'normal'] &&
+        data.status in ['pending', 'in_progress', 'completed', 'cancelled'] &&
+        data.isDeleted is bool &&
+        data.createdAt is string && data.createdAt.size() <= 60 &&
+        data.updatedAt is string && data.updatedAt.size() <= 60 &&
+        data.createdBy is string && data.createdBy.size() <= 128;
+    }
+
+    function isValidBinder(data) {
+      return data.keys().hasAll(['binderNumber', 'title', 'createdAt', 'createdBy']) &&
+        data.keys().hasOnly(['binderNumber', 'title', 'description', 'createdAt', 'createdBy']) &&
+        data.binderNumber is string && data.binderNumber.size() >= 1 && data.binderNumber.size() <= 40 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+        data.createdAt is string && data.createdAt.size() <= 60 &&
+        data.createdBy is string && data.createdBy.size() <= 128;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'isActive', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'uid', 'tenantId', 'platformRole', 'email', 'displayName', 'role', 'allowedBranchIds', 'isActive', 'isTestAccount',
+          'isDeleted', 'deletedAt', 'deletedBy', 'lastLoginAt', 'twoFactorEnabled', 'twoFactorRequired',
+          'mustChangePassword', 'pendingPasswordSetup', 'lockedUntil', 'activeSessionsCount',
+          'canCreate', 'canEdit', 'canDelete', 'canUpload', 'canDownload',
+          'canManageUsers', 'canManageSettings', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() <= 180 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 150 &&
+        data.role in ['admin', 'staff', 'archivist'] &&
+        data.isActive is bool &&
+        data.createdAt is string && data.createdAt.size() <= 60 &&
+        data.updatedAt is string && data.updatedAt.size() <= 60;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['actionType', 'entityType', 'entityId', 'entityTitle', 'actorUid', 'actorName', 'summary', 'createdAt']) &&
+        data.keys().hasOnly([
+          'actionType', 'entityType', 'entityId', 'entityTitle', 'clientId', 'companyId',
+          'actorUid', 'actorName', 'actorEmail', 'summary', 'createdAt'
+        ]) &&
+        data.actionType in [
+          'CREATE', 'UPDATE', 'DELETE', 'RESTORE', 'DOWNLOAD', 'PERMISSION_CHANGE',
+          'LOGIN_SUCCESS', 'LOGIN_FAILED', 'LOGOUT', 'ACCOUNT_LOCKED', 'PASSWORD_CHANGE',
+          'PASSWORD_RESET', 'USER_CREATE', 'USER_DISABLE', 'USER_ENABLE', 'USER_DELETE',
+          'SESSION_REVOKED', 'STAGING_DATA_RESET'
+        ] &&
+        data.entityType in [
+          'client', 'company', 'link', 'authorization', 'document', 'tax_card',
+          'task', 'binder', 'invoice', 'credit_debit_note', 'purchase', 'expense', 'vat_period',
+          'eta_document', 'eta_config', 'gov_submission', 'office_fee_contract', 'office_fee_bill', 'doc_custody', 'estimated_pnl',
+          'user', 'settings', 'chat', 'auth', 'session'
+        ] &&
+        data.entityId is string && data.entityId.size() <= 128 &&
+        data.entityTitle is string && data.entityTitle.size() <= 200 &&
+        data.actorUid is string && data.actorUid.size() <= 128 &&
+        data.actorName is string && data.actorName.size() <= 150 &&
+        data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 500 &&
+        data.createdAt is string && data.createdAt.size() <= 60;
+    }
+
+    function isValidBrandingColors(colors) {
+      return colors is map && colors.size() >= 1 && colors.size() <= 40 &&
+        colors.keys().hasOnly([
+          'navy', 'navyDeep', 'navyDeep2', 'navyMid', 'navySoft', 'navySurface',
+          'navySurface2', 'gold', 'goldLight', 'goldDeep', 'goldMid', 'goldSoft',
+          'goldPale', 'goldText', 'cta', 'ctaHover', 'canvas', 'canvasAlt',
+          'surface', 'surfaceMuted', 'surfaceWarm', 'surfaceWarm2', 'surfaceCard',
+          'surfaceCard2', 'border', 'borderSoft', 'borderLight', 'borderMid',
+          'borderWarm', 'borderWarm2', 'text', 'textSecondary', 'textSecondaryAlt',
+          'textMuted', 'textSoft'
+        ]);
+    }
+
+    function isValidBrandingOverride(b) {
+      return b is map &&
+        b.keys().hasOnly([
+          'officialName', 'shortName', 'colors', 'logoFileId', 'logoExtension',
+          'logoMimeType', 'logoSizeBytes', 'logoStoragePath', 'logoUpdatedAt', 'logoUpdatedBy'
+        ]) &&
+        (!('officialName' in b) || (b.officialName is string && b.officialName.size() >= 2 && b.officialName.size() <= 180)) &&
+        (!('shortName' in b) || (b.shortName is string && b.shortName.size() >= 2 && b.shortName.size() <= 180)) &&
+        (!('colors' in b) || isValidBrandingColors(b.colors)) &&
+        (!('logoFileId' in b) || (b.logoFileId is string && b.logoFileId.size() >= 1 && b.logoFileId.size() <= 128)) &&
+        (!('logoExtension' in b) || b.logoExtension in ['png', 'jpg', 'jpeg', 'webp']) &&
+        (!('logoMimeType' in b) || b.logoMimeType in ['image/png', 'image/jpeg', 'image/webp']) &&
+        (!('logoSizeBytes' in b) || (b.logoSizeBytes is number && b.logoSizeBytes >= 1 && b.logoSizeBytes <= 2097152)) &&
+        (!('logoStoragePath' in b) || (b.logoStoragePath is string && b.logoStoragePath.size() >= 1 && b.logoStoragePath.size() <= 512)) &&
+        (!('logoUpdatedAt' in b) || (b.logoUpdatedAt is string && b.logoUpdatedAt.size() <= 60)) &&
+        (!('logoUpdatedBy' in b) || (b.logoUpdatedBy is string && b.logoUpdatedBy.size() <= 128));
+    }
+
+    function isValidOfficeSettings(data) {
+      return data.keys().hasAll(['officeName', 'managerName', 'allowManualBinderEntry', 'maxUploadSizeMb', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly([
+          'officeName', 'managerName', 'managerTitle', 'phone', 'address',
+          'allowManualBinderEntry', 'maxUploadSizeMb', 'idleTimeoutMinutes',
+          'vatFilingDueDayOfMonth', 'vatReminderDaysBefore', 'appEnv', 'branches',
+          'branding', 'mailProvider', 'aiDataContributionOptIn', 'updatedAt', 'updatedBy'
+        ]) &&
+        data.officeName is string && data.officeName.size() >= 2 && data.officeName.size() <= 180 &&
+        data.managerName is string && data.managerName.size() >= 2 && data.managerName.size() <= 150 &&
+        data.allowManualBinderEntry is bool &&
+        data.maxUploadSizeMb is number && data.maxUploadSizeMb >= 1 && data.maxUploadSizeMb <= 100 &&
+        (!('vatFilingDueDayOfMonth' in data) || (data.vatFilingDueDayOfMonth is number && data.vatFilingDueDayOfMonth >= 1 && data.vatFilingDueDayOfMonth <= 31)) &&
+        (!('vatReminderDaysBefore' in data) || (data.vatReminderDaysBefore is number && data.vatReminderDaysBefore >= 1 && data.vatReminderDaysBefore <= 30)) &&
+        (!('aiDataContributionOptIn' in data) || data.aiDataContributionOptIn is bool) &&
+        data.updatedAt is string && data.updatedAt.size() <= 60 &&
+        data.updatedBy is string && data.updatedBy.size() <= 128 &&
+        (!('branding' in data) || isValidBrandingOverride(data.branding));
+    }
+
+    function isValidChatConversation(data) {
+      return data.keys().hasAll(['type', 'title', 'participantUids', 'adminUids', 'allowedRoles', 'isDeleted', 'createdAt', 'updatedAt', 'createdBy']) &&
+        data.keys().hasOnly([
+          'type', 'title', 'description', 'participantUids', 'participantNames', 'participantRoles',
+          'adminUids', 'allowedRoles', 'linkedEntityType', 'linkedEntityId', 'linkedEntityTitle',
+          'linkedEntityBadge', 'pinnedMessageId', 'pinnedMessagePreview', 'pinnedByName',
+          'lastMessageId', 'lastMessageText', 'lastMessageSenderUid', 'lastMessageSenderName',
+          'lastMessageAt', 'unreadCounts', 'mutedByUids', 'archivedByUids', 'typingUsers',
+          'isDeleted', 'createdAt', 'updatedAt', 'createdBy'
+        ]) &&
+        data.type in ['direct', 'group'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 180 &&
+        data.participantUids is list && data.participantUids.size() <= 50 &&
+        data.adminUids is list && data.adminUids.size() <= 30 &&
+        data.allowedRoles is list && data.allowedRoles.size() <= 10 &&
+        data.isDeleted is bool &&
+        data.createdAt is string && data.createdAt.size() <= 60 &&
+        data.updatedAt is string && data.updatedAt.size() <= 60 &&
+        data.createdBy is string && data.createdBy.size() <= 128;
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['conversationId', 'senderUid', 'senderName', 'senderRole', 'messageType', 'text', 'deliveredToUids', 'readByUids', 'isEdited', 'isDeleted', 'createdAt']) &&
+        data.keys().hasOnly([
+          'conversationId', 'senderUid', 'senderName', 'senderRole', 'messageType', 'text',
+          'replyToMessageId', 'replyToSenderName', 'replyToText', 'forwardedFromName',
+          'fileId', 'fileName', 'fileExtension', 'fileMimeType', 'fileSizeBytes', 'storagePath',
+          'voiceDurationSec', 'officeRefType', 'officeRefId', 'officeRefTitle', 'officeRefSubtitle',
+          'officeRefBinder', 'officeRefFileId', 'officeRefFileName', 'reactions', 'starredByUids',
+          'deliveredToUids', 'readByUids', 'isEdited', 'editedAt', 'isDeleted', 'deletedAt',
+          'deletedByName', 'createdAt'
+        ]) &&
+        data.conversationId is string && data.conversationId.size() >= 1 && data.conversationId.size() <= 128 &&
+        data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 150 &&
+        data.senderRole in ['admin', 'staff', 'archivist'] &&
+        data.messageType in ['text', 'file', 'image', 'voice', 'office_ref', 'system'] &&
+        data.text is string && data.text.size() <= 4000 &&
+        data.deliveredToUids is list && data.deliveredToUids.size() <= 60 &&
+        data.readByUids is list && data.readByUids.size() <= 60 &&
+        data.isEdited is bool &&
+        data.isDeleted is bool &&
+        data.createdAt is string && data.createdAt.size() <= 60;
+    }
+
+    function isValidUserPresence(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'status', 'lastActiveAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'role', 'status', 'lastActiveAt']) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 150 &&
+        data.role in ['admin', 'staff', 'archivist'] &&
+        data.status in ['online', 'away', 'offline'] &&
+        data.lastActiveAt is string && data.lastActiveAt.size() <= 60;
+    }
+
+    function isValidInvoiceDraft(data) {
+      return data.keys().hasAll([
+          'companyId', 'companyName', 'invoiceNumber', 'buyerName', 'issueDate', 'dueDate',
+          'vatPeriod', 'currency', 'items', 'subtotal', 'taxTotal', 'grandTotal',
+          'paidAmount', 'remainingAmount', 'status', 'isDeleted', 'createdAt', 'updatedAt', 'createdBy'
+        ]) &&
+        data.keys().hasOnly([
+          'companyId', 'companyName', 'companyTaxCardNumber', 'companyCommercialReg', 'companyAddress',
+          'invoiceNumber', 'internalId', 'sequenceNumber', 'purchaseOrderReference', 'salesOrderReference',
+          'buyerName', 'normalizedBuyerName', 'buyerTaxNumber', 'buyerRegistrationNumber',
+          'buyerPhone', 'buyerEmail', 'buyerAddress', 'issueDate', 'dueDate', 'vatPeriod', 'currency',
+          'defaultVatRateSnapshot', 'items', 'taxableSubtotal', 'exemptSubtotal', 'zeroRatedSubtotal',
+          'grossTotal', 'subtotal', 'totalDiscount', 'extraDiscount', 'taxTotal', 'grandTotal',
+          'paidAmount', 'remainingAmount', 'lastPaymentAt', 'lastPaymentMethod', 'payments',
+          'status', 'issuedAt', 'issuedBy', 'cancelledAt', 'cancelledBy', 'cancelReason',
+          'notes', 'isDeleted', 'createdAt', 'updatedAt', 'createdBy'
+        ]) &&
+        data.companyId is string && data.companyId.size() >= 1 && data.companyId.size() <= 128 &&
+        data.companyName is string && data.companyName.size() >= 2 && data.companyName.size() <= 180 &&
+        data.invoiceNumber is string && data.invoiceNumber.size() <= 60 &&
+        data.buyerName is string && data.buyerName.size() >= 2 && data.buyerName.size() <= 180 &&
+        data.issueDate is string && data.issueDate.size() <= 30 &&
+        data.dueDate is string && data.dueDate.size() <= 30 &&
+        data.vatPeriod is string && data.vatPeriod.size() <= 20 &&
+        data.currency == 'EGP' &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 200 &&
+        data.subtotal is number && data.subtotal >= 0 &&
+        data.taxTotal is number && data.taxTotal >= 0 &&
+        data.grandTotal is number && data.grandTotal >= 0 &&
+        data.paidAmount is number && data.paidAmount == 0 &&
+        data.remainingAmount is number && data.remainingAmount == data.grandTotal &&
+        data.status == 'draft' &&
+        data.isDeleted is bool &&
+        data.createdAt is string && data.createdAt.size() <= 60 &&
+        data.updatedAt is string && data.updatedAt.size() <= 60 &&
+        data.createdBy is string && data.createdBy.size() <= 128;
+    }
+
+    // 4. Tenant-Isolated Namespace: ALL Office Collections Live Strictly Under /tenants/{tenantId}/
+    match /tenants/{tenantId} {
+      allow read, write: if false;
+
+      // Server-only private subcollections per tenant
+      match /_file_metadata/{fileId} {
+        allow read, write: if false;
+      }
+
+      match /_security_sessions/{sessionId} {
+        allow read, write: if false;
+      }
+
+      match /_invoice_counters/{counterId} {
+        allow read, write: if false;
+      }
+
+      match /test/connection {
+        allow get: if isValidRequest() && isActiveOfficeMember(tenantId);
+      }
+
+      // Operational Collections (Strict Tenant Isolation + Active Claims + Live Kill-Switch)
+      match /clients/{clientId} {
+        allow get: if isValidId(clientId) && isValidRequest() && isActiveOfficeMember(tenantId) && (resource.data.isDeleted == false || isAdmin(tenantId));
+        allow list: if isValidRequest() && isActiveOfficeMember(tenantId) && (resource.data.isDeleted == false || isAdmin(tenantId));
+        allow create: if isValidId(clientId) && canCreateData(tenantId) && isNotBlockedTestAccountInProd(tenantId) &&
+          isValidClient(incoming()) && incoming().isDeleted == false && incoming().createdBy == request.auth.uid;
+        allow update: if isValidId(clientId) && isValidClient(incoming()) && isNotBlockedTestAccountInProd(tenantId) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().createdBy == existing().createdBy && (
+            isAdmin(tenantId) ||
+            (canEditData(tenantId) && incoming().isDeleted == existing().isDeleted)
+          );
+        allow delete: if isValidId(clientId) && isAdmin(tenantId);
+      }
+
+      match /companies/{companyId} {
+        allow get: if isValidId(companyId) && isValidRequest() && isActiveOfficeMember(tenantId) && (resource.data.isDeleted == false || isAdmin(tenantId));
+        allow list: if isValidRequest() && isActiveOfficeMember(tenantId) && (resource.data.isDeleted == false || isAdmin(tenantId));
+        allow create: if isValidId(companyId) && canCreateData(tenantId) && isNotBlockedTestAccountInProd(tenantId) &&
+          isValidCompany(incoming()) && incoming().isDeleted == false && incoming().createdBy == request.auth.uid;
+        allow update: if isValidId(companyId) && isValidCompany(incoming()) && isNotBlockedTestAccountInProd(tenantId) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().createdBy == existing().createdBy && (
+            isAdmin(tenantId) ||
+            (canEditData(tenantId) && incoming().isDeleted == existing().isDeleted)
+          );
+        allow delete: if isValidId(companyId) && isAdmin(tenantId);
+      }
+
+      match /client_company_links/{linkId} {
+        allow get: if isValidId(linkId) && isValidRequest() && isActiveOfficeMember(tenantId);
+        allow list: if isValidRequest() && isActiveOfficeMember(tenantId);
+        allow create: if isValidId(linkId) && canCreateData(tenantId) && isNotBlockedTestAccountInProd(tenantId) &&
+          isValidLink(incoming()) && incoming().createdBy == request.auth.uid &&
+          exists(/databases/$(database)/documents/tenants/$(tenantId)/clients/$(incoming().clientId)) &&
+          exists(/databases/$(database)/documents/tenants/$(tenantId)/companies/$(incoming().companyId));
+        allow update: if isValidId(linkId) && canEditData(tenantId) && isNotBlockedTestAccountInProd(tenantId) &&
+          isValidLink(incoming()) &&
+          incoming().createdAt == existing().createdAt && incoming().createdBy == existing().createdBy;
+        allow delete: if isValidId(linkId) && canEditData(tenantId) && isNotBlockedTestAccountInProd(tenantId);
+      }
+
+      match /authorizations/{authId} {
+        allow get: if isValidId(authId) && isValidRequest() && isActiveOfficeMember(tenantId) && (resource.data.isDeleted == false || isAdmin(tenantId));
+        allow list: if isValidRequest() && isActiveOfficeMember(tenantId) && (resource.data.isDeleted == false || isAdmin(tenantId));
+        allow create: if isValidId(authId) && canCreateData(tenantId) && isNotBlockedTestAccountInProd(tenantId) &&
+          isValidAuthorization(incoming()) && incoming().isDeleted == false && incoming().createdBy == request.auth.uid;
+        allow update: if isValidId(authId) && isValidAuthorization(incoming()) && isNotBlockedTestAccountInProd(tenantId) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().createdBy == existing().createdBy && (
+            isAdmin(tenantId) ||
+            (canEditData(tenantId) && incoming().isDeleted == existing().isDeleted)
+          );
+        allow delete: if isValidId(authId) && isAdmin(tenantId);
+      }
+
+      match /documents/{docId} {
+        allow get: if isValidId(docId) && isValidRequest() && isActiveOfficeMember(tenantId) && (resource.data.isDeleted == false || isAdmin(tenantId));
+        allow list: if isValidRequest() && isActiveOfficeMember(tenantId) && (resource.data.isDeleted == false || isAdmin(tenantId));
+        allow create: if isValidId(docId) && canUploadData(tenantId) && isNotBlockedTestAccountInProd(tenantId) &&
+          isValidDocumentRecord(incoming()) && incoming().isDeleted == false && incoming().createdBy == request.auth.uid;
+        allow update: if isValidId(docId) && isValidDocumentRecord(incoming()) && isNotBlockedTestAccountInProd(tenantId) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().createdBy == existing().createdBy && (
+            isAdmin(tenantId) ||
+            (canEditData(tenantId) && incoming().isDeleted == existing().isDeleted)
+          );
+        allow delete: if isValidId(docId) && isAdmin(tenantId);
+      }
+
+      match /tax_cards/{cardId} {
+        allow get: if isValidId(cardId) && isValidRequest() && isActiveOfficeMember(tenantId) && (resource.data.isDeleted == false || isAdmin(tenantId));
+        allow list: if isValidRequest() && isActiveOfficeMember(tenantId) && (resource.data.isDeleted == false || isAdmin(tenantId));
+        allow create: if isValidId(cardId) && canCreateData(tenantId) && isNotBlockedTestAccountInProd(tenantId) &&
+          isValidTaxCard(incoming()) && incoming().isDeleted == false && incoming().createdBy == request.auth.uid;
+        allow update: if isValidId(cardId) && isValidTaxCard(incoming()) && isNotBlockedTestAccountInProd(tenantId) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().createdBy == existing().createdBy && (
+            isAdmin(tenantId) ||
+            (canEditData(tenantId) && incoming().isDeleted == existing().isDeleted)
+          );
+        allow delete: if isValidId(cardId) && isAdmin(tenantId);
+      }
+
+      match /tasks/{taskId} {
+        allow get: if isValidId(taskId) && isValidRequest() && isActiveOfficeMember(tenantId) && (resource.data.isDeleted == false || isAdmin(tenantId));
+        allow list: if isValidRequest() && isActiveOfficeMember(tenantId) && (resource.data.isDeleted == false || isAdmin(tenantId));
+        allow create: if isValidId(taskId) && canCreateData(tenantId) && isNotBlockedTestAccountInProd(tenantId) &&
+          isValidTaskRecord(incoming()) && incoming().isDeleted == false && incoming().createdBy == request.auth.uid;
+        allow update: if isValidId(taskId) && isValidTaskRecord(incoming()) && isNotBlockedTestAccountInProd(tenantId) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().createdBy == existing().createdBy && (
+            isAdmin(tenantId) ||
+            (canEditData(tenantId) && incoming().isDeleted == existing().isDeleted)
+          );
+        allow delete: if isValidId(taskId) && isAdmin(tenantId);
+      }
+
+      match /binders/{binderId} {
+        allow get: if isValidId(binderId) && isValidRequest() && isActiveOfficeMember(tenantId);
+        allow list: if isValidRequest() && isActiveOfficeMember(tenantId);
+        allow create: if isValidId(binderId) && canCreateData(tenantId) && isNotBlockedTestAccountInProd(tenantId) &&
+          isValidBinder(incoming()) && incoming().createdBy == request.auth.uid;
+        allow update: if isValidId(binderId) && canEditData(tenantId) && isNotBlockedTestAccountInProd(tenantId) &&
+          isValidBinder(incoming()) &&
+          incoming().createdAt == existing().createdAt && incoming().createdBy == existing().createdBy;
+        allow delete: if isValidId(binderId) && isAdmin(tenantId);
+      }
+
+      match /users/{userId} {
+        allow get: if isValidId(userId) && isValidRequest() && isActiveOfficeMember(tenantId) && (
+          isAdmin(tenantId) || request.auth.uid == userId
+        );
+        allow list: if isValidRequest() && isActiveOfficeMember(tenantId) && (
+          isAdmin(tenantId) || resource.data.uid == request.auth.uid
+        );
+        allow create: if isValidId(userId) && isAdmin(tenantId) && isValidUserProfile(incoming());
+        allow update: if isValidId(userId) && isAdmin(tenantId) && isValidUserProfile(incoming()) &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt;
+        allow delete: if isValidId(userId) && isAdmin(tenantId) && userId != request.auth.uid;
+      }
+
+      match /activity_logs/{logId} {
+        allow get: if isValidId(logId) && isValidRequest() && isAdmin(tenantId);
+        allow list: if isValidRequest() && isAdmin(tenantId);
+        allow create: if isValidId(logId) && isActiveOfficeMember(tenantId) && isNotBlockedTestAccountInProd(tenantId) &&
+          isValidActivityLog(incoming()) && (incoming().actorUid == request.auth.uid || isAdmin(tenantId));
+        allow update, delete: if false;
+      }
+
+      match /office_settings/{settingId} {
+        allow get: if isValidId(settingId) && isValidRequest() && isActiveOfficeMember(tenantId);
+        allow list: if isValidRequest() && isActiveOfficeMember(tenantId);
+        allow create, update: if isValidId(settingId) && isAdmin(tenantId) && isValidOfficeSettings(incoming());
+        allow delete: if false;
+      }
+
+      match /chat_conversations/{conversationId} {
+        allow get: if isValidId(conversationId) && isValidRequest() && isActiveOfficeMember(tenantId) && (
+          isAdmin(tenantId) || request.auth.uid in existing().participantUids
+        );
+        allow list: if isValidRequest() && isActiveOfficeMember(tenantId) && (
+          isAdmin(tenantId) || request.auth.uid in resource.data.participantUids
+        );
+        allow create: if isValidId(conversationId) && isActiveOfficeMember(tenantId) && isNotBlockedTestAccountInProd(tenantId) &&
+          isValidChatConversation(incoming()) &&
+          incoming().isDeleted == false && incoming().createdBy == request.auth.uid &&
+          (incoming().type != 'group' || isStaffOrAdmin(tenantId)) &&
+          (isAdmin(tenantId) || request.auth.uid in incoming().participantUids);
+        allow update: if isValidId(conversationId) && isActiveOfficeMember(tenantId) && isNotBlockedTestAccountInProd(tenantId) &&
+          isValidChatConversation(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().createdBy == existing().createdBy && (
+            isAdmin(tenantId) ||
+            (
+              currentRole() != 'archivist' &&
+              request.auth.uid in existing().participantUids &&
+              'adminUids' in existing() &&
+              request.auth.uid in existing().adminUids &&
+              incoming().isDeleted == existing().isDeleted &&
+              incoming().type == existing().type &&
+              incoming().adminUids == existing().adminUids &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'title', 'description', 'participantUids', 'participantNames', 'participantRoles',
+                'allowedRoles', 'lastMessageId', 'lastMessageText', 'lastMessageSenderUid',
+                'lastMessageSenderName', 'lastMessageAt', 'unreadCounts', 'mutedByUids',
+                'archivedByUids', 'typingUsers', 'pinnedMessageId', 'pinnedMessagePreview',
+                'pinnedByName', 'updatedAt'
+              ])
+            ) ||
+            (
+              request.auth.uid in existing().participantUids &&
+              incoming().isDeleted == existing().isDeleted &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'lastMessageId', 'lastMessageText', 'lastMessageSenderUid',
+                'lastMessageSenderName', 'lastMessageAt', 'unreadCounts', 'mutedByUids',
+                'archivedByUids', 'typingUsers', 'pinnedMessageId', 'pinnedMessagePreview',
+                'pinnedByName', 'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isValidId(conversationId) && isAdmin(tenantId);
+      }
+
+      match /chat_messages/{messageId} {
+        allow get: if isValidId(messageId) && isValidRequest() && isActiveOfficeMember(tenantId) && (
+          isAdmin(tenantId) ||
+          request.auth.uid in get(/databases/$(database)/documents/tenants/$(tenantId)/chat_conversations/$(existing().conversationId)).data.participantUids
+        );
+        allow list: if isValidRequest() && isActiveOfficeMember(tenantId) && (
+          isAdmin(tenantId) ||
+          request.auth.uid in resource.data.deliveredToUids ||
+          resource.data.senderUid == request.auth.uid
+        );
+        allow create: if isValidId(messageId) && isActiveOfficeMember(tenantId) && isNotBlockedTestAccountInProd(tenantId) &&
+          isValidChatMessage(incoming()) &&
+          incoming().isDeleted == false && incoming().senderUid == request.auth.uid &&
+          exists(/databases/$(database)/documents/tenants/$(tenantId)/chat_conversations/$(incoming().conversationId)) &&
+          (
+            isAdmin(tenantId) ||
+            request.auth.uid in get(/databases/$(database)/documents/tenants/$(tenantId)/chat_conversations/$(incoming().conversationId)).data.participantUids
+          );
+        allow update: if isValidId(messageId) && isActiveOfficeMember(tenantId) && isNotBlockedTestAccountInProd(tenantId) &&
+          isValidChatMessage(incoming()) &&
+          incoming().conversationId == existing().conversationId &&
+          incoming().createdAt == existing().createdAt && (
+            isAdmin(tenantId) ||
+            (
+              request.auth.uid == existing().senderUid &&
+              incoming().senderUid == existing().senderUid
+            ) ||
+            (
+              currentRole() != 'archivist' &&
+              request.auth.uid in get(/databases/$(database)/documents/tenants/$(tenantId)/chat_conversations/$(existing().conversationId)).data.participantUids &&
+              request.auth.uid in get(/databases/$(database)/documents/tenants/$(tenantId)/chat_conversations/$(existing().conversationId)).data.adminUids &&
+              incoming().isDeleted == true &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'isDeleted', 'deletedAt', 'deletedByName', 'text',
+                'fileId', 'fileName', 'fileExtension', 'fileMimeType',
+                'fileSizeBytes', 'voiceDurationSec'
+              ])
+            ) ||
+            (
+              request.auth.uid in get(/databases/$(database)/documents/tenants/$(tenantId)/chat_conversations/$(existing().conversationId)).data.participantUids &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['deliveredToUids', 'readByUids', 'reactions', 'starredByUids'])
+            )
+          );
+        allow delete: if isValidId(messageId) && isAdmin(tenantId);
+      }
+
+      match /user_presence/{userId} {
+        allow get: if isValidId(userId) && isValidRequest() && isActiveOfficeMember(tenantId);
+        allow list: if isValidRequest() && isActiveOfficeMember(tenantId);
+        allow create, update: if isValidId(userId) && isActiveOfficeMember(tenantId) && isNotBlockedTestAccountInProd(tenantId) &&
+          isValidUserPresence(incoming()) &&
+          ((request.auth.uid == userId && incoming().uid == request.auth.uid) || isAdmin(tenantId));
+        allow delete: if isValidId(userId) && isAdmin(tenantId);
+      }
+
+      // Module 1: Client Company Sales Invoices, Credit/Debit Notes & Send Logs
+      match /invoices/{invoiceId} {
+        allow get: if isValidId(invoiceId) && isValidRequest() && isActiveOfficeMember(tenantId) && (resource.data.isDeleted == false || isAdmin(tenantId));
+        allow list: if isValidRequest() && isActiveOfficeMember(tenantId) && (resource.data.isDeleted == false || isAdmin(tenantId));
+        allow create: if isValidId(invoiceId) && canCreateData(tenantId) && isNotBlockedTestAccountInProd(tenantId) &&
+          isValidInvoiceDraft(incoming()) &&
+          incoming().invoiceNumber == '' &&
+          incoming().isDeleted == false &&
+          incoming().createdBy == request.auth.uid &&
+          exists(/databases/$(database)/documents/tenants/$(tenantId)/companies/$(incoming().companyId));
+        allow update: if isValidId(invoiceId) && canEditData(tenantId) && isNotBlockedTestAccountInProd(tenantId) &&
+          existing().status == 'draft' &&
+          isValidInvoiceDraft(incoming()) &&
+          incoming().invoiceNumber == '' &&
+          incoming().companyId == existing().companyId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().isDeleted == existing().isDeleted;
+        allow delete: if isValidId(invoiceId) && (isAdmin(tenantId) || canEditData(tenantId)) && isNotBlockedTestAccountInProd(tenantId) &&
+          existing().status == 'draft';
+      }
+
+      match /credit_debit_notes/{noteId} {
+        allow get: if isValidId(noteId) && isValidRequest() && isActiveOfficeMember(tenantId);
+        allow list: if isValidRequest() && isActiveOfficeMember(tenantId);
+        allow create, update, delete: if false;
+      }
+
+      match /invoice_send_logs/{logId} {
+        allow get: if isValidId(logId) && isValidRequest() && isActiveOfficeMember(tenantId);
+        allow list: if isValidRequest() && isActiveOfficeMember(tenantId);
+        allow create, update, delete: if false;
+      }
+
+      // Module 2: Purchases & Operating Expenses (Input VAT — server-enforced document attachment & deduplication)
+      match /purchases/{purchaseId} {
+        allow get: if isValidId(purchaseId) && isValidRequest() && isActiveOfficeMember(tenantId) && (resource.data.isDeleted == false || isAdmin(tenantId));
+        allow list: if isValidRequest() && isActiveOfficeMember(tenantId) && (resource.data.isDeleted == false || isAdmin(tenantId));
+        allow create, update, delete: if false;
+      }
+
+      match /company_expenses/{expenseId} {
+        allow get: if isValidId(expenseId) && isValidRequest() && isActiveOfficeMember(tenantId) && (resource.data.isDeleted == false || isAdmin(tenantId));
+        allow list: if isValidRequest() && isActiveOfficeMember(tenantId) && (resource.data.isDeleted == false || isAdmin(tenantId));
+        allow create, update, delete: if false;
+      }
+
+      // Module 4: VAT Return Periods & Closing (server-enforced workflow, audit & snapshot locking)
+      match /vat_periods/{periodDocId} {
+        allow get: if isValidId(periodDocId) && isValidRequest() && isActiveOfficeMember(tenantId);
+        allow list: if isValidRequest() && isActiveOfficeMember(tenantId);
+        allow create, update, delete: if false;
+      }
+
+      // Module 5: ETA Egypt E-Invoicing B2B (Encrypted Credentials Locked + Immutable Submission Ledger)
+      match /_eta_credentials/{companyId} {
+        allow read, write: if false;
+      }
+
+      match /_eta_extension_tokens/{keyId} {
+        allow read, write: if false;
+      }
+
+      match /eta_documents/{etaDocId} {
+        allow get: if isValidId(etaDocId) && isValidRequest() && isActiveOfficeMember(tenantId);
+        allow list: if isValidRequest() && isActiveOfficeMember(tenantId);
+        allow create, update, delete: if false;
+      }
+
+      match /eta_item_codes/{itemId} {
+        allow get: if isValidId(itemId) && isValidRequest() && isActiveOfficeMember(tenantId);
+        allow list: if isValidRequest() && isActiveOfficeMember(tenantId);
+        allow create, update, delete: if false;
+      }
+
+      // Module 6: Government Submissions & Compliance Obligations (server-enforced receipts & audit)
+      match /gov_submissions/{subId} {
+        allow get: if isValidId(subId) && isValidRequest() && isActiveOfficeMember(tenantId) && (resource.data.isDeleted == false || isAdmin(tenantId));
+        allow list: if isValidRequest() && isActiveOfficeMember(tenantId) && (resource.data.isDeleted == false || isAdmin(tenantId));
+        allow create, update, delete: if false;
+      }
+
+      // Module 7: Office Fees Contracts & Bills (server-enforced billing, collections & audit)
+      match /office_fee_contracts/{contractId} {
+        allow get: if isValidId(contractId) && isValidRequest() && isActiveOfficeMember(tenantId) && (resource.data.isDeleted == false || isAdmin(tenantId));
+        allow list: if isValidRequest() && isActiveOfficeMember(tenantId) && (resource.data.isDeleted == false || isAdmin(tenantId));
+        allow create, update, delete: if false;
+      }
+
+      match /office_fee_bills/{billId} {
+        allow get: if isValidId(billId) && isValidRequest() && isActiveOfficeMember(tenantId) && (resource.data.isDeleted == false || isAdmin(tenantId));
+        allow list: if isValidRequest() && isActiveOfficeMember(tenantId) && (resource.data.isDeleted == false || isAdmin(tenantId));
+        allow create, update, delete: if false;
+      }
+
+      // Module 8: Original Document Custody & Handover Ledger (server-enforced transfers/returns)
+      match /doc_custody_items/{custodyId} {
+        allow get: if isValidId(custodyId) && isValidRequest() && isActiveOfficeMember(tenantId) && (resource.data.isDeleted == false || isAdmin(tenantId));
+        allow list: if isValidRequest() && isActiveOfficeMember(tenantId) && (resource.data.isDeleted == false || isAdmin(tenantId));
+        allow create, update, delete: if false;
+      }
+
+      // Module 9: Estimated P&L Configs & Adjustments (server-enforced validation & audit)
+      match /company_pnl_configs/{configId} {
+        allow get: if isValidId(configId) && isValidRequest() && isActiveOfficeMember(tenantId);
+        allow list: if isValidRequest() && isActiveOfficeMember(tenantId);
+        allow create, update, delete: if false;
+      }
+    }
+
+    // Server-only lookup index for Al-Ofoq ETA Chrome Extension Sync Keys (SHA-256 hashed)
+    match /_eta_extension_token_index/{tokenHash} {
+      allow read, write: if false;
+    }
+  }
+}

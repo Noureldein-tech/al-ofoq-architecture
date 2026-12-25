@@ -1,0 +1,36 @@
+[package]
+name = "alofoq-desktop-local"
+version = "1.0.0"
+edition = "2021"
+description = "Al-Ofoq Executive Desk — Offline-First One-Time-Purchase Local Accounting Desktop System (Rust + SQLite + Google Drive Vault)"
+
+[[bin]]
+name = "alofoq-local"
+path = "src/main.rs"
+
+[dependencies]
+axum = { version = "0.8", features = ["multipart"] }
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.34", features = ["bundled"] }
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+sha2 = "0.10"
+hex = "0.4"
+base64 = "0.22"
+rand = "0.8"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+walkdir = "2"
+rust-embed = "8"
+mime_guess = "2"
+tower-http = { version = "0.6", features = ["cors"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
+urlencoding = "2"
+dirs = "6"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
