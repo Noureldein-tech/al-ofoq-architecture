@@ -1,4 +1,4 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -10,8 +10,13 @@ import {
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
 
-const FIRESTORE_RULES_PATH = path.resolve(process.cwd(), 'firestore.rules');
-const STORAGE_RULES_PATH = path.resolve(process.cwd(), 'storage.rules');
+const TEST_DIR = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+const resolveRulePath = (name: string) => {
+  const local = path.resolve(TEST_DIR, name);
+  return fs.existsSync(local) ? local : path.resolve(process.cwd(), name);
+};
+const FIRESTORE_RULES_PATH = resolveRulePath('firestore.rules');
+const STORAGE_RULES_PATH = resolveRulePath('storage.rules');
 const BLUEPRINT_PATH = path.resolve(process.cwd(), 'firebase-blueprint.json');
 const CONFIG_PATH = path.resolve(process.cwd(), 'firebase-applet-config.json');
 
@@ -87,7 +92,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
 
   if (!firestoreUp || !storageUp) {
     t.skip(
-      'Firestore Emulator (127.0.0.1:8080) Ø£Ùˆ Storage Emulator (127.0.0.1:9199) ØºÙŠØ± Ù‚ÙŠØ¯ Ø§Ù„ØªØ´ØºÙŠÙ„ ÙÙŠ Ù‡Ø°Ù‡ Ø§Ù„Ø¨ÙŠØ¦Ø©.'
+      'Firestore Emulator (127.0.0.1:8080) أو Storage Emulator (127.0.0.1:9199) غير قيد التشغيل في هذه البيئة.'
     );
     return;
   }
@@ -124,14 +129,14 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     const db = ctx.firestore();
     await db.collection('platform_tenants').doc('office_a').set({
       tenantId: 'office_a',
-      officeName: 'Ù…ÙƒØªØ¨ Ø£ Ù„Ù„Ø§Ø®ØªØ¨Ø§Ø±',
+      officeName: 'مكتب أ للاختبار',
       status: 'active',
       createdAt: now,
       updatedAt: now,
     });
     await db.collection('platform_tenants').doc('office_b').set({
       tenantId: 'office_b',
-      officeName: 'Ù…ÙƒØªØ¨ Ø¨ Ù„Ù„Ø§Ø®ØªØ¨Ø§Ø±',
+      officeName: 'مكتب ب للاختبار',
       status: 'active',
       createdAt: now,
       updatedAt: now,
@@ -139,8 +144,8 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     await db.collection('platform_user_directory').doc('adm-1').set({ uid: 'adm-1', tenantId: 'office_a' });
     await db.collection('platform_audit_logs').doc('pa-1').set({ action: 'TENANT_CREATE' });
     await db.collection('tenants/office_a/office_settings').doc('main').set({
-      officeName: 'Ù…ÙƒØªØ¨ Ù…Ø­Ø§Ø³Ø¨Ø© ÙˆØ¶Ø±Ø§ÙŠØ¨',
-      managerName: 'Ù…Ø¯ÙŠØ± Ø§Ù„Ù…ÙƒØªØ¨',
+      officeName: 'مكتب محاسبة وضرايب',
+      managerName: 'مدير المكتب',
       allowManualBinderEntry: true,
       maxUploadSizeMb: 25,
       appEnv: 'staging',
@@ -151,7 +156,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     await db.collection('tenants/office_a/users').doc('adm-1').set({
       uid: 'adm-1',
       email: 'adm1@office.local',
-      displayName: 'Ù…Ø¯ÙŠØ±',
+      displayName: 'مدير',
       role: 'admin',
       isActive: true,
       createdAt: now,
@@ -160,7 +165,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     await db.collection('tenants/office_a/users').doc('stf-1').set({
       uid: 'stf-1',
       email: 'stf1@office.local',
-      displayName: 'Ù…ÙˆØ¸Ù',
+      displayName: 'موظف',
       role: 'staff',
       isActive: true,
       createdAt: now,
@@ -169,7 +174,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     await db.collection('tenants/office_a/users').doc('arc-1').set({
       uid: 'arc-1',
       email: 'arc1@office.local',
-      displayName: 'Ø£Ø±Ø´ÙŠÙ',
+      displayName: 'أرشيف',
       role: 'archivist',
       isActive: true,
       createdAt: now,
@@ -177,7 +182,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     });
 
     await db.collection('tenants/office_a/clients').doc('client-1').set({
-      fullName: 'Ø¹Ù…ÙŠÙ„ ØªØ¬Ø±ÙŠØ¨ÙŠ Ø§ÙˆÙ„',
+      fullName: 'عميل تجريبي اول',
       phone: '01000000001',
       status: 'active',
       isDeleted: false,
@@ -186,7 +191,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
       createdBy: 'adm-1',
     });
     await db.collection('tenants/office_a/clients').doc('client-del').set({
-      fullName: 'Ø¹Ù…ÙŠÙ„ Ù…Ø­Ø°ÙˆÙ',
+      fullName: 'عميل محذوف',
       phone: '01000000002',
       status: 'active',
       isDeleted: true,
@@ -196,7 +201,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     });
 
     await db.collection('tenants/office_a/companies').doc('comp-1').set({
-      companyName: 'Ø´Ø±ÙƒØ© Ø§Ù„Ù†ÙˆØ± Ù„Ù„ØªÙˆØ±ÙŠØ¯Ø§Øª',
+      companyName: 'شركة النور للتوريدات',
       status: 'active',
       isDeleted: false,
       createdAt: now,
@@ -206,17 +211,17 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
 
     await db.collection('tenants/office_a/client_company_links').doc('link-1').set({
       clientId: 'client-1',
-      clientName: 'Ø¹Ù…ÙŠÙ„ ØªØ¬Ø±ÙŠØ¨ÙŠ Ø§ÙˆÙ„',
+      clientName: 'عميل تجريبي اول',
       companyId: 'comp-1',
-      companyName: 'Ø´Ø±ÙƒØ© Ø§Ù„Ù†ÙˆØ± Ù„Ù„ØªÙˆØ±ÙŠØ¯Ø§Øª',
-      relationshipRole: 'Ø§Ù„Ù…Ø¯ÙŠØ± Ø§Ù„Ù…Ø³Ø¤ÙˆÙ„',
+      companyName: 'شركة النور للتوريدات',
+      relationshipRole: 'المدير المسؤول',
       createdAt: now,
       createdBy: 'adm-1',
     });
 
     await db.collection('tenants/office_a/authorizations').doc('auth-1').set({
-      principalName: 'Ø¹Ù…ÙŠÙ„ ØªØ¬Ø±ÙŠØ¨ÙŠ Ø§ÙˆÙ„',
-      authorizationNumber: '1234/Ø£/2026',
+      principalName: 'عميل تجريبي اول',
+      authorizationNumber: '1234/أ/2026',
       binderNumber: 'B-01',
       status: 'valid',
       pdfFileId: 'file-poa-1',
@@ -228,7 +233,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     });
 
     await db.collection('tenants/office_a/documents').doc('doc-1').set({
-      title: 'Ø¹Ù‚Ø¯ ØªØ£Ø³ÙŠØ³ Ø´Ø±ÙƒØ©',
+      title: 'عقد تأسيس شركة',
       originalFileName: 'contract.pdf',
       category: 'company_contract',
       extension: 'pdf',
@@ -242,7 +247,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
 
     await db.collection('tenants/office_a/tax_cards').doc('tc-1').set({
       companyId: 'comp-1',
-      companyName: 'Ø´Ø±ÙƒØ© Ø§Ù„Ù†ÙˆØ± Ù„Ù„ØªÙˆØ±ÙŠØ¯Ø§Øª',
+      companyName: 'شركة النور للتوريدات',
       taxCardNumber: '100-200-300',
       status: 'active',
       isDeleted: false,
@@ -252,7 +257,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     });
 
     await db.collection('tenants/office_a/tasks').doc('task-1').set({
-      title: 'Ù…Ø±Ø§Ø¬Ø¹Ø© Ø§Ù„Ø¥Ù‚Ø±Ø§Ø± Ø§Ù„Ø¶Ø±ÙŠØ¨ÙŠ',
+      title: 'مراجعة الإقرار الضريبي',
       dueDate: '2026-12-01',
       priority: 'high',
       status: 'pending',
@@ -265,7 +270,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
 
     await db.collection('tenants/office_a/binders').doc('binder-1').set({
       binderNumber: 'B-01',
-      title: 'ÙƒÙ„Ø§Ø³Ø± Ø§Ù„Ø´Ø±ÙƒØ§Øª Ø§Ù„Ù…Ø³Ø§Ù‡Ù…Ø©',
+      title: 'كلاسر الشركات المساهمة',
       createdAt: now,
       createdBy: 'adm-1',
     });
@@ -274,16 +279,16 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
       actionType: 'CREATE',
       entityType: 'client',
       entityId: 'client-1',
-      entityTitle: 'Ø¹Ù…ÙŠÙ„ ØªØ¬Ø±ÙŠØ¨ÙŠ Ø§ÙˆÙ„',
+      entityTitle: 'عميل تجريبي اول',
       actorUid: 'adm-1',
-      actorName: 'Ù…Ø¯ÙŠØ±',
-      summary: 'Ø¥Ù†Ø´Ø§Ø¡ Ø³Ø¬Ù„ Ø¹Ù…ÙŠÙ„',
+      actorName: 'مدير',
+      summary: 'إنشاء سجل عميل',
       createdAt: now,
     });
 
     await db.collection('tenants/office_a/chat_conversations').doc('conv-private').set({
       type: 'direct',
-      title: 'Ù…Ø­Ø§Ø¯Ø«Ø© Ø®Ø§ØµØ©',
+      title: 'محادثة خاصة',
       participantUids: ['adm-1', 'arc-1'],
       adminUids: ['adm-1'],
       allowedRoles: ['admin', 'archivist'],
@@ -294,7 +299,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     });
     await db.collection('tenants/office_a/chat_conversations').doc('conv-staff').set({
       type: 'direct',
-      title: 'Ù…Ø­Ø§Ø¯Ø«Ø© Ø§Ù„Ù…ÙˆØ¸Ù',
+      title: 'محادثة الموظف',
       participantUids: ['adm-1', 'stf-1'],
       adminUids: ['adm-1'],
       allowedRoles: ['admin', 'staff'],
@@ -307,10 +312,10 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     await db.collection('tenants/office_a/chat_messages').doc('msg-private').set({
       conversationId: 'conv-private',
       senderUid: 'adm-1',
-      senderName: 'Ù…Ø¯ÙŠØ±',
+      senderName: 'مدير',
       senderRole: 'admin',
       messageType: 'text',
-      text: 'Ø±Ø³Ø§Ù„Ø© Ø®Ø§ØµØ©',
+      text: 'رسالة خاصة',
       deliveredToUids: ['adm-1', 'arc-1'],
       readByUids: ['adm-1'],
       isEdited: false,
@@ -320,10 +325,10 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     await db.collection('tenants/office_a/chat_messages').doc('msg-staff').set({
       conversationId: 'conv-staff',
       senderUid: 'adm-1',
-      senderName: 'Ù…Ø¯ÙŠØ±',
+      senderName: 'مدير',
       senderRole: 'admin',
       messageType: 'text',
-      text: 'Ø±Ø³Ø§Ù„Ø© Ù„Ù„Ù…ÙˆØ¸Ù',
+      text: 'رسالة للموظف',
       deliveredToUids: ['adm-1', 'stf-1'],
       readByUids: ['adm-1'],
       isEdited: false,
@@ -333,14 +338,14 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
 
     await db.collection('tenants/office_a/user_presence').doc('stf-1').set({
       uid: 'stf-1',
-      displayName: 'Ù…ÙˆØ¸Ù',
+      displayName: 'موظف',
       role: 'staff',
       status: 'online',
       lastActiveAt: now,
     });
     await db.collection('tenants/office_a/user_presence').doc('arc-1').set({
       uid: 'arc-1',
-      displayName: 'Ø£Ø±Ø´ÙŠÙ',
+      displayName: 'أرشيف',
       role: 'archivist',
       status: 'online',
       lastActiveAt: now,
@@ -419,7 +424,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
   await assertFails(archivistCtx.firestore().collection('tenants/office_a/clients').doc('client-del').get());
   await assertSucceeds(archivistCtx.firestore().collection('tenants/office_a/clients').where('isDeleted', '==', false).get());
 
-  const makeClientPayload = (uid: string, name = 'Ø¹Ù…ÙŠÙ„ Ø¬Ø¯ÙŠØ¯') => ({
+  const makeClientPayload = (uid: string, name = 'عميل جديد') => ({
     fullName: name,
     phone: '01022223333',
     status: 'active',
@@ -457,7 +462,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
   await assertSucceeds(archivistCtx.firestore().collection('tenants/office_a/companies').where('isDeleted', '==', false).get());
 
   const makeCompanyPayload = (uid: string) => ({
-    companyName: 'Ø´Ø±ÙƒØ© Ø¬Ø¯ÙŠØ¯Ø© Ù„Ù„Ù…Ø±Ø§Ø¬Ø¹Ø©',
+    companyName: 'شركة جديدة للمراجعة',
     status: 'active',
     isDeleted: false,
     createdAt: now,
@@ -492,10 +497,10 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
 
   const makeLinkPayload = (uid: string) => ({
     clientId: 'client-1',
-    clientName: 'Ø¹Ù…ÙŠÙ„ ØªØ¬Ø±ÙŠØ¨ÙŠ Ø§ÙˆÙ„',
+    clientName: 'عميل تجريبي اول',
     companyId: 'comp-1',
-    companyName: 'Ø´Ø±ÙƒØ© Ø§Ù„Ù†ÙˆØ± Ù„Ù„ØªÙˆØ±ÙŠØ¯Ø§Øª',
-    relationshipRole: 'Ø´Ø±ÙŠÙƒ',
+    companyName: 'شركة النور للتوريدات',
+    relationshipRole: 'شريك',
     createdAt: now,
     createdBy: uid,
   });
@@ -504,9 +509,9 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
   await assertFails(archivistCtx.firestore().collection('tenants/office_a/client_company_links').doc('link-arc').set(makeLinkPayload('arc-1')));
   await assertFails(unauthCtx.firestore().collection('tenants/office_a/client_company_links').doc('link-u').set(makeLinkPayload('u')));
 
-  await assertSucceeds(staffCtx.firestore().collection('tenants/office_a/client_company_links').doc('link-stf').update({ relationshipRole: 'Ù…ÙÙˆØ¶' }));
-  await assertSucceeds(adminCtx.firestore().collection('tenants/office_a/client_company_links').doc('link-adm').update({ relationshipRole: 'Ø±Ø¦ÙŠØ³ Ù…Ø¬Ù„Ø³ Ø¥Ø¯Ø§Ø±Ø©' }));
-  await assertFails(archivistCtx.firestore().collection('tenants/office_a/client_company_links').doc('link-1').update({ relationshipRole: 'ØªØ¹Ø¯ÙŠÙ„' }));
+  await assertSucceeds(staffCtx.firestore().collection('tenants/office_a/client_company_links').doc('link-stf').update({ relationshipRole: 'مفوض' }));
+  await assertSucceeds(adminCtx.firestore().collection('tenants/office_a/client_company_links').doc('link-adm').update({ relationshipRole: 'رئيس مجلس إدارة' }));
+  await assertFails(archivistCtx.firestore().collection('tenants/office_a/client_company_links').doc('link-1').update({ relationshipRole: 'تعديل' }));
 
   await assertFails(archivistCtx.firestore().collection('tenants/office_a/client_company_links').doc('link-1').delete());
   await assertFails(unauthCtx.firestore().collection('tenants/office_a/client_company_links').doc('link-1').delete());
@@ -525,8 +530,8 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
   await assertSucceeds(archivistCtx.firestore().collection('tenants/office_a/authorizations').where('isDeleted', '==', false).get());
 
   const makeAuthPayload = (uid: string) => ({
-    principalName: 'Ø¹Ù…ÙŠÙ„ ØªØ¬Ø±ÙŠØ¨ÙŠ Ø§ÙˆÙ„',
-    authorizationNumber: '555/Ø¨/2026',
+    principalName: 'عميل تجريبي اول',
+    authorizationNumber: '555/ب/2026',
     binderNumber: 'B-01',
     status: 'valid',
     pdfFileId: 'file-poa-x',
@@ -562,7 +567,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
   await assertSucceeds(archivistCtx.firestore().collection('tenants/office_a/documents').where('isDeleted', '==', false).get());
 
   const makeDocPayload = (uid: string) => ({
-    title: 'Ø¥Ù‚Ø±Ø§Ø± Ø¶Ø±ÙŠØ¨ÙŠ',
+    title: 'إقرار ضريبي',
     originalFileName: 'tax.pdf',
     category: 'tax_certificate',
     extension: 'pdf',
@@ -619,7 +624,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
 
   const makeTaxCardPayload = (uid: string) => ({
     companyId: 'comp-1',
-    companyName: 'Ø´Ø±ÙƒØ© Ø§Ù„Ù†ÙˆØ± Ù„Ù„ØªÙˆØ±ÙŠØ¯Ø§Øª',
+    companyName: 'شركة النور للتوريدات',
     taxCardNumber: '400-500-600',
     status: 'active',
     isDeleted: false,
@@ -652,7 +657,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
   await assertSucceeds(archivistCtx.firestore().collection('tenants/office_a/tasks').where('isDeleted', '==', false).get());
 
   const makeTaskPayload = (uid: string) => ({
-    title: 'Ù…ØªØ§Ø¨Ø¹Ø© Ù…Ø£Ù…ÙˆØ±ÙŠØ© Ø§Ù„Ø¶Ø±Ø§Ø¦Ø¨',
+    title: 'متابعة مأمورية الضرائب',
     dueDate: '2026-12-15',
     priority: 'urgent',
     status: 'pending',
@@ -688,7 +693,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
 
   const makeBinderPayload = (uid: string) => ({
     binderNumber: 'B-99',
-    title: 'ÙƒÙ„Ø§Ø³Ø± Ù…Ø®ØµØµØ© Ù„Ù„Ø§Ø®ØªØ¨Ø§Ø±',
+    title: 'كلاسر مخصصة للاختبار',
     createdAt: now,
     createdBy: uid,
   });
@@ -696,9 +701,9 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
   await assertSucceeds(staffCtx.firestore().collection('tenants/office_a/binders').doc('binder-stf').set(makeBinderPayload('stf-1')));
   await assertFails(archivistCtx.firestore().collection('tenants/office_a/binders').doc('binder-arc').set(makeBinderPayload('arc-1')));
 
-  await assertSucceeds(staffCtx.firestore().collection('tenants/office_a/binders').doc('binder-stf').update({ title: 'ÙƒÙ„Ø§Ø³Ø± Ù…Ø­Ø¯Ø«Ø©' }));
-  await assertSucceeds(adminCtx.firestore().collection('tenants/office_a/binders').doc('binder-adm').update({ title: 'ÙƒÙ„Ø§Ø³Ø± Ø§Ù„Ù…Ø¯ÙŠØ±' }));
-  await assertFails(archivistCtx.firestore().collection('tenants/office_a/binders').doc('binder-1').update({ title: 'ØªØ¹Ø¯ÙŠÙ„' }));
+  await assertSucceeds(staffCtx.firestore().collection('tenants/office_a/binders').doc('binder-stf').update({ title: 'كلاسر محدثة' }));
+  await assertSucceeds(adminCtx.firestore().collection('tenants/office_a/binders').doc('binder-adm').update({ title: 'كلاسر المدير' }));
+  await assertFails(archivistCtx.firestore().collection('tenants/office_a/binders').doc('binder-1').update({ title: 'تعديل' }));
 
   await assertFails(archivistCtx.firestore().collection('tenants/office_a/binders').doc('binder-stf').delete());
   await assertFails(staffCtx.firestore().collection('tenants/office_a/binders').doc('binder-stf').delete());
@@ -722,7 +727,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
   const makeUserPayload = (uid: string) => ({
     uid,
     email: `${uid}@office.local`,
-    displayName: 'Ø­Ø³Ø§Ø¨ Ø¬Ø¯ÙŠØ¯',
+    displayName: 'حساب جديد',
     role: 'staff',
     isActive: true,
     createdAt: now,
@@ -732,9 +737,9 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
   await assertFails(staffCtx.firestore().collection('tenants/office_a/users').doc('usr-stf').set(makeUserPayload('usr-stf')));
   await assertFails(archivistCtx.firestore().collection('tenants/office_a/users').doc('usr-arc').set(makeUserPayload('usr-arc')));
 
-  await assertSucceeds(adminCtx.firestore().collection('tenants/office_a/users').doc('usr-temp').update({ displayName: 'Ø§Ø³Ù… Ù…Ø­Ø¯Ø«', updatedAt: now }));
+  await assertSucceeds(adminCtx.firestore().collection('tenants/office_a/users').doc('usr-temp').update({ displayName: 'اسم محدث', updatedAt: now }));
   await assertFails(staffCtx.firestore().collection('tenants/office_a/users').doc('stf-1').update({ role: 'admin', canManageUsers: true }));
-  await assertFails(archivistCtx.firestore().collection('tenants/office_a/users').doc('arc-1').update({ displayName: 'ØªØ¹Ø¯ÙŠÙ„' }));
+  await assertFails(archivistCtx.firestore().collection('tenants/office_a/users').doc('arc-1').update({ displayName: 'تعديل' }));
 
   await assertFails(staffCtx.firestore().collection('tenants/office_a/users').doc('usr-temp').delete());
   await assertFails(archivistCtx.firestore().collection('tenants/office_a/users').doc('usr-temp').delete());
@@ -756,10 +761,10 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     actionType: 'CREATE',
     entityType: 'client',
     entityId: 'client-1',
-    entityTitle: 'Ø¹Ù…ÙŠÙ„ ØªØ¬Ø±ÙŠØ¨ÙŠ Ø§ÙˆÙ„',
+    entityTitle: 'عميل تجريبي اول',
     actorUid: uid,
-    actorName: 'Ù…Ø³ØªØ®Ø¯Ù…',
-    summary: 'ØªØ³Ø¬ÙŠÙ„ Ù†Ø´Ø§Ø· Ø§Ø®ØªØ¨Ø§Ø±ÙŠ',
+    actorName: 'مستخدم',
+    summary: 'تسجيل نشاط اختباري',
     createdAt: now,
   });
   await assertSucceeds(adminCtx.firestore().collection('tenants/office_a/activity_logs').doc('log-adm').set(makeLogPayload('adm-1')));
@@ -768,9 +773,9 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
   await assertFails(staffCtx.firestore().collection('tenants/office_a/activity_logs').doc('log-spoof').set(makeLogPayload('adm-1')));
   await assertFails(unauthCtx.firestore().collection('tenants/office_a/activity_logs').doc('log-u').set(makeLogPayload('u')));
 
-  await assertFails(adminCtx.firestore().collection('tenants/office_a/activity_logs').doc('log-1').update({ summary: 'ØªÙ„Ø§Ø¹Ø¨' }));
-  await assertFails(staffCtx.firestore().collection('tenants/office_a/activity_logs').doc('log-1').update({ summary: 'ØªÙ„Ø§Ø¹Ø¨' }));
-  await assertFails(archivistCtx.firestore().collection('tenants/office_a/activity_logs').doc('log-1').update({ summary: 'ØªÙ„Ø§Ø¹Ø¨' }));
+  await assertFails(adminCtx.firestore().collection('tenants/office_a/activity_logs').doc('log-1').update({ summary: 'تلاعب' }));
+  await assertFails(staffCtx.firestore().collection('tenants/office_a/activity_logs').doc('log-1').update({ summary: 'تلاعب' }));
+  await assertFails(archivistCtx.firestore().collection('tenants/office_a/activity_logs').doc('log-1').update({ summary: 'تلاعب' }));
 
   await assertFails(adminCtx.firestore().collection('tenants/office_a/activity_logs').doc('log-1').delete());
   await assertFails(staffCtx.firestore().collection('tenants/office_a/activity_logs').doc('log-1').delete());
@@ -788,8 +793,8 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
   await assertSucceeds(archivistCtx.firestore().collection('tenants/office_a/office_settings').get());
 
   const makeSettingsPayload = () => ({
-    officeName: 'Ù…ÙƒØªØ¨ Ù…Ø­Ø§Ø³Ø¨Ø© ÙˆØ¶Ø±Ø§ÙŠØ¨',
-    managerName: 'Ù…Ø¯ÙŠØ± Ø§Ù„Ù…ÙƒØªØ¨',
+    officeName: 'مكتب محاسبة وضرايب',
+    managerName: 'مدير المكتب',
     allowManualBinderEntry: true,
     maxUploadSizeMb: 25,
     appEnv: 'staging',
@@ -808,7 +813,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
   const makeBrandingPayload = () => ({
     ...makeSettingsPayload(),
     branding: {
-      officialName: 'Ù…ÙƒØªØ¨ Ø§Ù„Ø£ÙÙ‚ Ù„Ù„Ù…Ø­Ø§Ø³Ø¨Ø© ÙˆØ§Ù„Ø¶Ø±Ø§Ø¦Ø¨',
+      officialName: 'مكتب الأفق للمحاسبة والضرائب',
       colors: { navy: '#123B31', gold: '#C08A2E' },
       logoFileId: 'logo_123_abc',
       logoExtension: 'png',
@@ -859,7 +864,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
   await assertSucceeds(
     adminCtx.firestore().collection('tenants/office_a/chat_conversations').doc('conv-grp-adm').set({
       type: 'group',
-      title: 'Ù…Ø¬Ù…ÙˆØ¹Ø© Ø§Ù„Ø¹Ù…Ù„',
+      title: 'مجموعة العمل',
       participantUids: ['adm-1', 'stf-1'],
       adminUids: ['adm-1'],
       allowedRoles: ['admin', 'staff'],
@@ -872,7 +877,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
   await assertSucceeds(
     staffCtx.firestore().collection('tenants/office_a/chat_conversations').doc('conv-grp-stf').set({
       type: 'group',
-      title: 'Ù…Ø¬Ù…ÙˆØ¹Ø© Ø§Ù„Ù…ÙˆØ¸Ù',
+      title: 'مجموعة الموظف',
       participantUids: ['stf-1', 'adm-1'],
       adminUids: ['stf-1'],
       allowedRoles: ['admin', 'staff'],
@@ -885,7 +890,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
   await assertFails(
     archivistCtx.firestore().collection('tenants/office_a/chat_conversations').doc('conv-grp-arc').set({
       type: 'group',
-      title: 'Ù…Ø­Ø§ÙˆÙ„Ø© Ù…Ø¬Ù…ÙˆØ¹Ø© Ø£Ø±Ø´ÙŠÙ',
+      title: 'محاولة مجموعة أرشيف',
       participantUids: ['arc-1', 'adm-1'],
       adminUids: ['arc-1'],
       allowedRoles: ['admin', 'archivist'],
@@ -898,7 +903,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
   await assertSucceeds(
     archivistCtx.firestore().collection('tenants/office_a/chat_conversations').doc('conv-dir-arc').set({
       type: 'direct',
-      title: 'Ù…Ø­Ø§Ø¯Ø«Ø© Ù…Ø¨Ø§Ø´Ø±Ø© Ø£Ø±Ø´ÙŠÙ',
+      title: 'محادثة مباشرة أرشيف',
       participantUids: ['arc-1', 'adm-1'],
       adminUids: ['arc-1'],
       allowedRoles: ['admin', 'archivist'],
@@ -909,8 +914,8 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     })
   );
 
-  await assertSucceeds(staffCtx.firestore().collection('tenants/office_a/chat_conversations').doc('conv-staff').update({ lastMessageText: 'Ø£Ù‡Ù„Ø§Ù‹', updatedAt: now }));
-  await assertFails(staffCtx.firestore().collection('tenants/office_a/chat_conversations').doc('conv-private').update({ lastMessageText: 'ØªØ·ÙÙ„', updatedAt: now }));
+  await assertSucceeds(staffCtx.firestore().collection('tenants/office_a/chat_conversations').doc('conv-staff').update({ lastMessageText: 'أهلاً', updatedAt: now }));
+  await assertFails(staffCtx.firestore().collection('tenants/office_a/chat_conversations').doc('conv-private').update({ lastMessageText: 'تطفل', updatedAt: now }));
   await assertFails(staffCtx.firestore().collection('tenants/office_a/chat_conversations').doc('conv-staff').update({ isDeleted: true, updatedAt: now }));
   // Regular participant cannot mutate membership, adminUids, allowedRoles, or title
   await assertFails(
@@ -945,7 +950,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
       updatedAt: now,
     })
   );
-  await assertSucceeds(archivistCtx.firestore().collection('tenants/office_a/chat_conversations').doc('conv-private').update({ lastMessageText: 'ØªÙ…', updatedAt: now }));
+  await assertSucceeds(archivistCtx.firestore().collection('tenants/office_a/chat_conversations').doc('conv-private').update({ lastMessageText: 'تم', updatedAt: now }));
   await assertSucceeds(adminCtx.firestore().collection('tenants/office_a/chat_conversations').doc('conv-grp-adm').update({ isDeleted: true, updatedAt: now }));
 
   await assertFails(staffCtx.firestore().collection('tenants/office_a/chat_conversations').doc('conv-grp-stf').delete());
@@ -983,10 +988,10 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     adminCtx.firestore().collection('tenants/office_a/chat_messages').doc('msg-adm-new').set({
       conversationId: 'conv-staff',
       senderUid: 'adm-1',
-      senderName: 'Ù…Ø¯ÙŠØ±',
+      senderName: 'مدير',
       senderRole: 'admin',
       messageType: 'text',
-      text: 'Ø±Ø³Ø§Ù„Ø© Ù…Ù† Ø§Ù„Ù…Ø¯ÙŠØ±',
+      text: 'رسالة من المدير',
       deliveredToUids: ['adm-1', 'stf-1'],
       readByUids: ['adm-1'],
       isEdited: false,
@@ -998,10 +1003,10 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     staffCtx.firestore().collection('tenants/office_a/chat_messages').doc('msg-stf-new').set({
       conversationId: 'conv-staff',
       senderUid: 'stf-1',
-      senderName: 'Ù…ÙˆØ¸Ù',
+      senderName: 'موظف',
       senderRole: 'staff',
       messageType: 'text',
-      text: 'Ø±Ø¯ Ø§Ù„Ù…ÙˆØ¸Ù',
+      text: 'رد الموظف',
       deliveredToUids: ['adm-1', 'stf-1'],
       readByUids: ['stf-1'],
       isEdited: false,
@@ -1013,10 +1018,10 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     staffCtx.firestore().collection('tenants/office_a/chat_messages').doc('msg-stf-intrude').set({
       conversationId: 'conv-private',
       senderUid: 'stf-1',
-      senderName: 'Ù…ÙˆØ¸Ù',
+      senderName: 'موظف',
       senderRole: 'staff',
       messageType: 'text',
-      text: 'Ù…Ø­Ø§ÙˆÙ„Ø© ØªØ·ÙÙ„',
+      text: 'محاولة تطفل',
       deliveredToUids: ['stf-1'],
       readByUids: ['stf-1'],
       isEdited: false,
@@ -1028,10 +1033,10 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     archivistCtx.firestore().collection('tenants/office_a/chat_messages').doc('msg-arc-new').set({
       conversationId: 'conv-private',
       senderUid: 'arc-1',
-      senderName: 'Ø£Ø±Ø´ÙŠÙ',
+      senderName: 'أرشيف',
       senderRole: 'archivist',
       messageType: 'text',
-      text: 'Ø±Ø¯ Ø§Ù„Ø£Ø±Ø´ÙŠÙ',
+      text: 'رد الأرشيف',
       deliveredToUids: ['adm-1', 'arc-1'],
       readByUids: ['arc-1'],
       isEdited: false,
@@ -1052,7 +1057,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
   );
   await assertSucceeds(
     archivistCtx.firestore().collection('tenants/office_a/chat_messages').doc('msg-arc-new').update({
-      text: 'Ø±Ø¯ Ø§Ù„Ø£Ø±Ø´ÙŠÙ Ø§Ù„Ù…Ø¹Ø¯Ù„',
+      text: 'رد الأرشيف المعدل',
       isEdited: true,
     })
   );
@@ -1066,10 +1071,10 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     await ctx.firestore().collection('tenants/office_a/chat_messages').doc('msg-grp-adm').set({
       conversationId: 'conv-grp-stf',
       senderUid: 'adm-1',
-      senderName: 'Ù…Ø¯ÙŠØ±',
+      senderName: 'مدير',
       senderRole: 'admin',
       messageType: 'text',
-      text: 'Ø±Ø³Ø§Ù„Ø© ÙÙŠ Ù…Ø¬Ù…ÙˆØ¹Ø© Ø§Ù„Ù…ÙˆØ¸Ù',
+      text: 'رسالة في مجموعة الموظف',
       deliveredToUids: ['adm-1', 'stf-1'],
       readByUids: ['adm-1'],
       isEdited: false,
@@ -1081,8 +1086,8 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     staffCtx.firestore().collection('tenants/office_a/chat_messages').doc('msg-grp-adm').update({
       isDeleted: true,
       deletedAt: now,
-      deletedByName: 'Ù…ÙˆØ¸Ù',
-      text: 'ØªÙ… Ø­Ø°Ù Ù‡Ø°Ù‡ Ø§Ù„Ø±Ø³Ø§Ù„Ø©',
+      deletedByName: 'موظف',
+      text: 'تم حذف هذه الرسالة',
       fileId: '',
       fileName: '',
       fileExtension: '',
@@ -1095,8 +1100,8 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     staffCtx.firestore().collection('tenants/office_a/chat_messages').doc('msg-adm-new').update({
       isDeleted: true,
       deletedAt: now,
-      deletedByName: 'Ù…ÙˆØ¸Ù',
-      text: 'ØªÙ… Ø­Ø°Ù Ù‡Ø°Ù‡ Ø§Ù„Ø±Ø³Ø§Ù„Ø©',
+      deletedByName: 'موظف',
+      text: 'تم حذف هذه الرسالة',
     })
   );
 
@@ -1118,7 +1123,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
   await assertSucceeds(
     adminCtx.firestore().collection('tenants/office_a/user_presence').doc('adm-1').set({
       uid: 'adm-1',
-      displayName: 'Ù…Ø¯ÙŠØ±',
+      displayName: 'مدير',
       role: 'admin',
       status: 'online',
       lastActiveAt: now,
@@ -1173,7 +1178,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     })
   );
   await assertFails(
-    testAcctCtx.firestore().collection('tenants/office_a/clients').doc('client-test-blocked').set(makeClientPayload('tst-1', 'Ù…Ø­Ø§ÙˆÙ„Ø© Ø§Ø®ØªØ¨Ø§Ø± ÙÙŠ Ø§Ù„Ø¥Ù†ØªØ§Ø¬'))
+    testAcctCtx.firestore().collection('tenants/office_a/clients').doc('client-test-blocked').set(makeClientPayload('tst-1', 'محاولة اختبار في الإنتاج'))
   );
 
   const storageFile = adminCtx.storage().ref('office_files/document/test.pdf');
@@ -1217,7 +1222,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
   await assertFails(officeBAdminCtx.firestore().collection('tenants/office_a/activity_logs').doc('log-1').get());
 
   // office_b Admin CAN create & read inside its own tenants/office_b namespace
-  await assertSucceeds(officeBAdminCtx.firestore().collection('tenants/office_b/clients').doc('cli-b-1').set(makeClientPayload('adm-b', 'Ø¹Ù…ÙŠÙ„ Ù…ÙƒØªØ¨ Ø¨')));
+  await assertSucceeds(officeBAdminCtx.firestore().collection('tenants/office_b/clients').doc('cli-b-1').set(makeClientPayload('adm-b', 'عميل مكتب ب')));
   await assertSucceeds(officeBAdminCtx.firestore().collection('tenants/office_b/clients').doc('cli-b-1').get());
 
   // 17D. Live Kill-Switch: suspending office_a in platform_tenants IMMEDIATELY blocks office_a reads & writes while office_b keeps working
@@ -1258,19 +1263,19 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     restrictedStaffCtx.firestore().collection('tenants/office_b/clients').doc('cli-b-denied').set(makeClientPayload('stf-restricted'))
   );
   await assertFails(
-    restrictedStaffCtx.firestore().collection('tenants/office_b/clients').doc('cli-b-1').update({ notes: 'Ù…Ø­Ø§ÙˆÙ„Ø© ØªØ¹Ø¯ÙŠÙ„', updatedAt: now })
+    restrictedStaffCtx.firestore().collection('tenants/office_b/clients').doc('cli-b-1').update({ notes: 'محاولة تعديل', updatedAt: now })
   );
   await assertFails(
     restrictedStaffCtx.firestore().collection('tenants/office_b/documents').doc('doc-b-denied').set(makeDocPayload('stf-restricted'))
   );
   await assertSucceeds(
-    empoweredArchivistCtx.firestore().collection('tenants/office_b/clients').doc('cli-b-arc').set(makeClientPayload('arc-empowered', 'Ø¹Ù…ÙŠÙ„ Ù…Ù† Ø§Ù„Ø£Ø±Ø´ÙŠÙ'))
+    empoweredArchivistCtx.firestore().collection('tenants/office_b/clients').doc('cli-b-arc').set(makeClientPayload('arc-empowered', 'عميل من الأرشيف'))
   );
   await assertSucceeds(
     empoweredArchivistCtx.firestore().collection('tenants/office_b/documents').doc('doc-b-arc').set(makeDocPayload('arc-empowered'))
   );
   await assertFails(
-    empoweredArchivistCtx.firestore().collection('tenants/office_b/clients').doc('cli-b-arc').update({ notes: 'Ù…Ù…Ù†ÙˆØ¹ Ø¨Ø¯ÙˆÙ† canEdit', updatedAt: now })
+    empoweredArchivistCtx.firestore().collection('tenants/office_b/clients').doc('cli-b-arc').update({ notes: 'ممنوع بدون canEdit', updatedAt: now })
   );
 
   // =========================================================================
@@ -1288,13 +1293,13 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     const db = ctx.firestore();
     await db.collection('platform_tenants').doc('office_c').set({
       tenantId: 'office_c',
-      officeName: 'Ù…ÙƒØªØ¨ Ø¬',
+      officeName: 'مكتب ج',
       status: 'active',
       createdAt: now,
     });
     await db.collection('tenants/office_b/companies').doc('comp-b-1').set({
-      companyName: 'Ø´Ø±ÙƒØ© Ø¨Ø§Ø¡ Ù„Ù„ØªÙˆØ±ÙŠØ¯Ø§Øª',
-      normalizedName: 'Ø´Ø±ÙƒØ© Ø¨Ø§Ø¡ Ù„Ù„ØªÙˆØ±ÙŠØ¯Ø§Øª',
+      companyName: 'شركة باء للتوريدات',
+      normalizedName: 'شركة باء للتوريدات',
       status: 'active',
       isDeleted: false,
       createdAt: now,
@@ -1303,14 +1308,14 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     });
     await db.collection('tenants/office_b/invoices').doc('inv-b-issued').set({
       companyId: 'comp-b-1',
-      companyName: 'Ø´Ø±ÙƒØ© Ø¨Ø§Ø¡ Ù„Ù„ØªÙˆØ±ÙŠØ¯Ø§Øª',
+      companyName: 'شركة باء للتوريدات',
       invoiceNumber: 'INV-0001',
-      buyerName: 'Ø´Ø±ÙƒØ© Ø§Ù„Ù…Ø´ØªØ±ÙŠ',
+      buyerName: 'شركة المشتري',
       issueDate: '2026-11-01',
       dueDate: '2026-11-15',
       vatPeriod: '2026-11',
       currency: 'EGP',
-      items: [{ id: '1', description: 'Ø¨Ù†Ø¯', quantity: 1, unitPrice: 100, discount: 0, taxCategory: 'standard', taxRate: 14, lineSubtotal: 100, lineTax: 14, lineTotal: 114 }],
+      items: [{ id: '1', description: 'بند', quantity: 1, unitPrice: 100, discount: 0, taxCategory: 'standard', taxRate: 14, lineSubtotal: 100, lineTax: 14, lineTotal: 114 }],
       subtotal: 100,
       taxTotal: 14,
       grandTotal: 114,
@@ -1341,14 +1346,14 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
 
   const makeDraftInvoicePayload = (createdBy: string, overrides: Record<string, unknown> = {}) => ({
     companyId: 'comp-b-1',
-    companyName: 'Ø´Ø±ÙƒØ© Ø¨Ø§Ø¡ Ù„Ù„ØªÙˆØ±ÙŠØ¯Ø§Øª',
+    companyName: 'شركة باء للتوريدات',
     invoiceNumber: '',
-    buyerName: 'Ø¹Ù…ÙŠÙ„ Ù…Ø´ØªØ±ÙŠ Ø§Ø®ØªØ¨Ø§Ø±ÙŠ',
+    buyerName: 'عميل مشتري اختباري',
     issueDate: '2026-11-10',
     dueDate: '2026-11-24',
     vatPeriod: '2026-11',
     currency: 'EGP',
-    items: [{ id: '1', description: 'Ø§Ø³ØªØ´Ø§Ø±Ø©', quantity: 1, unitPrice: 500, discount: 0, taxCategory: 'standard', taxRate: 14, lineSubtotal: 500, lineTax: 70, lineTotal: 570 }],
+    items: [{ id: '1', description: 'استشارة', quantity: 1, unitPrice: 500, discount: 0, taxCategory: 'standard', taxRate: 14, lineSubtotal: 500, lineTax: 70, lineTotal: 570 }],
     subtotal: 500,
     taxTotal: 70,
     grandTotal: 570,
@@ -1373,7 +1378,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     officeBAdminCtx.firestore().collection('tenants/office_b/invoices').doc('inv-b-draft-adm').set(makeDraftInvoicePayload('adm-b'))
   );
   await assertSucceeds(
-    officeBAdminCtx.firestore().collection('tenants/office_b/invoices').doc('inv-b-draft-adm').update({ buyerName: 'Ù…Ø´ØªØ±ÙŠ Ù…Ø­Ø¯Ø«', updatedAt: now })
+    officeBAdminCtx.firestore().collection('tenants/office_b/invoices').doc('inv-b-draft-adm').update({ buyerName: 'مشتري محدث', updatedAt: now })
   );
   await assertSucceeds(
     officeBAdminCtx.firestore().collection('tenants/office_b/invoices').doc('inv-b-draft-adm').delete()
@@ -1391,7 +1396,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     )
   );
   await assertFails(
-    officeBAdminCtx.firestore().collection('tenants/office_b/invoices').doc('inv-b-issued').update({ buyerName: 'ØªÙ„Ø§Ø¹Ø¨', updatedAt: now })
+    officeBAdminCtx.firestore().collection('tenants/office_b/invoices').doc('inv-b-issued').update({ buyerName: 'تلاعب', updatedAt: now })
   );
   await assertFails(
     officeBAdminCtx.firestore().collection('tenants/office_b/invoices').doc('inv-b-issued').delete()
@@ -1419,8 +1424,8 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     const db = ctx.firestore();
     await db.collection('tenants/office_b/purchases').doc('pur-b-1').set({
       companyId: 'comp-b-1',
-      companyName: 'Ø´Ø±ÙƒØ© Ø¨Ø§Ø¡ Ù„Ù„ØªÙˆØ±ÙŠØ¯Ø§Øª',
-      supplierName: 'Ù…ÙˆØ±Ø¯ Ù…Ø¹ØªÙ…Ø¯',
+      companyName: 'شركة باء للتوريدات',
+      supplierName: 'مورد معتمد',
       supplierInvoiceNumber: 'SUP-B-1',
       purchaseDate: '2026-11-10',
       vatPeriod: '2026-11',
@@ -1436,11 +1441,11 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     });
     await db.collection('tenants/office_b/company_expenses').doc('exp-b-1').set({
       companyId: 'comp-b-1',
-      companyName: 'Ø´Ø±ÙƒØ© Ø¨Ø§Ø¡ Ù„Ù„ØªÙˆØ±ÙŠØ¯Ø§Øª',
+      companyName: 'شركة باء للتوريدات',
       expenseDate: '2026-11-11',
       vatPeriod: '2026-11',
       category: 'rent',
-      title: 'Ø¥ÙŠØ¬Ø§Ø± Ù…ÙƒØªØ¨',
+      title: 'إيجار مكتب',
       amount: 5000,
       vatAmount: 0,
       totalAmount: 5000,
@@ -1497,7 +1502,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     const db = ctx.firestore();
     await db.collection('tenants/office_b/vat_periods').doc('comp-b-1__2026-11').set({
       companyId: 'comp-b-1',
-      companyName: 'Ø´Ø±ÙƒØ© Ø¨Ø§Ø¡ Ù„Ù„ØªÙˆØ±ÙŠØ¯Ø§Øª',
+      companyName: 'شركة باء للتوريدات',
       vatPeriod: '2026-11',
       status: 'closed',
       filingDueDate: '2026-12-28',
@@ -1543,7 +1548,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     });
     await db.collection('tenants/office_b/eta_documents').doc('eta-b-1').set({
       companyId: 'comp-b-1',
-      companyName: 'Ø´Ø±ÙƒØ© Ø¨Ø§Ø¡ Ù„Ù„ØªÙˆØ±ÙŠØ¯Ø§Øª',
+      companyName: 'شركة باء للتوريدات',
       sourceType: 'invoice',
       sourceId: 'inv-b-issued',
       sourceNumber: 'INV-0001',
@@ -1586,7 +1591,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
       companyId: 'comp-b-1',
       codeType: 'EGS',
       itemCode: 'EG-300456789-1001',
-      codeNameAr: 'ØªÙˆØ±ÙŠØ¯ Ù…Ø¹Ø¯Ø§Øª',
+      codeNameAr: 'توريد معدات',
       active: true,
       source: 'eta_portal_sync',
       updatedAt: now,
@@ -1604,7 +1609,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
   );
   await assertFails(
     officeBAdminCtx.firestore().collection('tenants/office_b/eta_item_codes').doc('comp-b-1__EG_1001').update({
-      codeNameAr: 'ØªÙ„Ø§Ø¹Ø¨',
+      codeNameAr: 'تلاعب',
     }),
   );
   await assertFails(
@@ -1620,9 +1625,9 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     const db = ctx.firestore();
     await db.collection('tenants/office_b/gov_submissions').doc('gov-b-1').set({
       companyId: 'comp-b-1',
-      companyName: 'Ø´Ø±ÙƒØ© Ø¨Ø§Ø¡ Ù„Ù„ØªÙˆØ±ÙŠØ¯Ø§Øª',
+      companyName: 'شركة باء للتوريدات',
       authorityType: 'eta_vat',
-      title: 'Ø¥Ù‚Ø±Ø§Ø± Ø§Ù„Ù‚ÙŠÙ…Ø© Ø§Ù„Ù…Ø¶Ø§ÙØ© (2026-11)',
+      title: 'إقرار القيمة المضافة (2026-11)',
       taxPeriod: '2026-11',
       dueDate: '2026-12-28',
       status: 'pending',
@@ -1658,8 +1663,8 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     const db = ctx.firestore();
     await db.collection('tenants/office_b/office_fee_contracts').doc('feec-b-1').set({
       companyId: 'comp-b-1',
-      companyName: 'Ø´Ø±ÙƒØ© Ø¨Ø§Ø¡ Ù„Ù„ØªÙˆØ±ÙŠØ¯Ø§Øª',
-      title: 'Ø£ØªØ¹Ø§Ø¨ Ù…Ø­Ø§Ø³Ø¨Ø© Ø´Ù‡Ø±ÙŠØ©',
+      companyName: 'شركة باء للتوريدات',
+      title: 'أتعاب محاسبة شهرية',
       billingCycle: 'monthly',
       amount: 3000,
       dueDayOfMonth: 10,
@@ -1672,9 +1677,9 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     });
     await db.collection('tenants/office_b/office_fee_bills').doc('feeb-b-1').set({
       companyId: 'comp-b-1',
-      companyName: 'Ø´Ø±ÙƒØ© Ø¨Ø§Ø¡ Ù„Ù„ØªÙˆØ±ÙŠØ¯Ø§Øª',
+      companyName: 'شركة باء للتوريدات',
       billNumber: 'FEE-202611-B1',
-      title: 'Ø£ØªØ¹Ø§Ø¨ Ù†ÙˆÙÙ…Ø¨Ø± 2026',
+      title: 'أتعاب نوفمبر 2026',
       billingPeriod: '2026-11',
       issueDate: '2026-11-01',
       dueDate: '2026-11-10',
@@ -1720,14 +1725,14 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     await db.collection('tenants/office_b/doc_custody_items').doc('cus-b-1').set({
       custodyCode: 'CUS-202611-B1',
       companyId: 'comp-b-1',
-      companyName: 'Ø´Ø±ÙƒØ© Ø¨Ø§Ø¡ Ù„Ù„ØªÙˆØ±ÙŠØ¯Ø§Øª',
+      companyName: 'شركة باء للتوريدات',
       category: 'eseal_token',
-      title: 'ØªÙˆÙƒÙ† Ø§Ù„Ø®ØªÙ… Ø§Ù„Ø¥Ù„ÙƒØªØ±ÙˆÙ†ÙŠ',
+      title: 'توكن الختم الإلكتروني',
       quantityTotal: 1,
       quantityInOffice: 1,
-      deliveredByName: 'ÙˆÙƒÙŠÙ„ Ø§Ù„Ø´Ø±ÙƒØ©',
+      deliveredByName: 'وكيل الشركة',
       receivedByUid: 'adm-b',
-      receivedByName: 'Ù…Ø¯ÙŠØ± Ø¨Ø§Ø¡',
+      receivedByName: 'مدير باء',
       receivedDate: '2026-11-28',
       status: 'in_office',
       history: [],
@@ -1762,7 +1767,7 @@ test('Firestore & Storage Rules Full Matrix (15 collections x 4 roles x get/list
     const db = ctx.firestore();
     await db.collection('tenants/office_b/company_pnl_configs').doc('comp-b-1__2026').set({
       companyId: 'comp-b-1',
-      companyName: 'Ø´Ø±ÙƒØ© Ø¨Ø§Ø¡ Ù„Ù„ØªÙˆØ±ÙŠØ¯Ø§Øª',
+      companyName: 'شركة باء للتوريدات',
       periodKey: '2026',
       taxRegime: 'corporate_22_5',
       openingInventory: 10000,

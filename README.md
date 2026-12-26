@@ -1,4 +1,4 @@
-﻿# Al-Ofoq (الأفق) — Architecture, Security Rules & Rust Vault Showcase
+# Al-Ofoq (الأفق) — Architecture, Security Rules & Rust Vault Showcase
 
 Public architecture and security showcase extracted from **Al-Ofoq**, a production Arabic-RTL operating system for Egyptian accounting and tax offices currently deployed across **2 accounting offices**.
 
@@ -30,7 +30,7 @@ Public architecture and security showcase extracted from **Al-Ofoq**, a producti
    - **Fail-Closed Security (`security/`):**
      - `firestore.rules`: Global default deny (`allow read, write: if false;`), Custom Claims gate (`email_verified == true`, `isActive == true`, server-authoritative `role`), strict schema field allowlists, and **append-only `/activity_logs`** (`allow update, delete: if false;`).
      - `storage.rules`: Denies all direct client reads/writes; file operations are strictly server-mediated.
-     - `firestore.rules.test.ts`: Automated adversarial test suite verifying `PERMISSION_DENIED` against privilege escalation, email spoofing, shadow-field injection, cross-tenant snooping, and audit log tampering.
+     - `firestore.rules.test.ts`: Automated adversarial test suite covering **12 core attack vectors across a 26-section, 15-collection × 4-role matrix**, verifying `PERMISSION_DENIED` against privilege escalation, email spoofing, shadow-field injection, cross-tenant snooping, and audit log tampering.
 
 ## Included Files
 
@@ -40,3 +40,10 @@ Public architecture and security showcase extracted from **Al-Ofoq**, a producti
 - `desktop-rust/Cargo.toml` — Offline Desktop Rust dependency manifest
 - `desktop-rust/vault.rs` — Content-addressed SHA-256 vault with path-traversal protection
 - `screens/` — Verified synthetic-data UI captures
+
+## Running the Security Suite
+
+`security/firestore.rules.test.ts` is an extracted test artifact from the private commercial repository and is designed to run against the **Firebase Emulator Suite** with `@firebase/rules-unit-testing`:
+
+- Requires the private project's `firebase-blueprint.json` (collection schema map) and `firebase-applet-config.json` (emulator project configuration) alongside the rules files in `security/` (or at repository root).
+- Test assertions resolve `security/firestore.rules` and `security/storage.rules` automatically relative to the test file directory.
